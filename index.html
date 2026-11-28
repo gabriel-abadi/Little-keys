@@ -352,12 +352,15 @@ function wire(access){
   return count;
 }
 $('midi').onclick=async()=>{
-  if(!navigator.requestMIDIAccess){toast('This browser can’t talk to the piano. Use Chrome on Android.');return}
+  const st=$('mstat');
+  if(!navigator.requestMIDIAccess){st.textContent='This browser has no piano support (no Web MIDI).';toast('This browser can’t talk to the piano. Use Chrome on Android.');return}
+  st.textContent='Connecting…';
+  const slow=setTimeout(()=>{st.textContent='No answer from the browser after 5 seconds.'},5000);
   try{
-    const a=await navigator.requestMIDIAccess();
+    const a=await navigator.requestMIDIAccess();clearTimeout(slow);
     a.onstatechange=()=>wire(a);
     toast(wire(a)?'Piano connected! Play a key.':'No piano found – check the cable and that the piano is on.');
-  }catch(e){toast('Couldn’t reach the piano ('+(e&&e.name||'error')+'). Tap Connect again and allow access.')}
+  }catch(e){clearTimeout(slow);st.textContent='Error: '+(e&&e.name||'unknown');toast('Couldn’t reach the piano ('+(e&&e.name||'error')+'). Tap Connect again and allow access.')}
 };
 
 /* editor */
