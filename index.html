@@ -229,7 +229,11 @@ function wavTone(midi,dur,when){
   when>0?setTimeout(go,when*1000):go();
 }
 function tone(midi,dur=.5,when=0){
-  if(inApp){wavTone(midi,dur,when);return}
+  if(inApp){
+    if(window.NativeMidi){const go=()=>window.NativeMidi.tone({midi,dur}).catch(()=>{});when>0?setTimeout(go,when*1000):go()}
+    else wavTone(midi,dur,when);
+    return;
+  }
   try{
     ac=ac||new (window.AudioContext||window.webkitAudioContext)();
     const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain(),o2=ac.createOscillator(),g2=ac.createGain();
@@ -383,14 +387,15 @@ function showConn(names){
 let nativeOn=false;
 async function connectNative(){
   const N=window.NativeMidi,st=$('mstat');
-  st.textContent='Connecting (app v0.3)…';
+  st.textContent='Connecting (app v0.4)…';
   try{
     if(!nativeOn){
       await N.addListener('midi',e=>bytes(e.data||[]));
       await N.addListener('devices',r=>showConn(r.names||[]));
       nativeOn=true;
     }
-    const r=await N.connect();
+    const r=await Promise.race([N.connect(),new Promise((_,rej)=>setTimeout(()=>rej({code:'NO_ANSWER'}),20000))]);
+    if(r.error)st.textContent=r.error;
     showConn(r.names||[]);
     toast(r.count?'Piano connected! Play a key.':'No piano found – check the cable and that the piano is on.');
   }catch(e){st.textContent='Error: '+(e&&(e.code||e.message)||'unknown');toast('Couldn’t reach the piano.')}
@@ -404,7 +409,7 @@ function wire(access){
 }
 $('midi').onclick=async()=>{
   if(window.NativeMidi){connectNative();return}
-  if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){$('mstat').textContent='App piano link didn’t load (v0.3).';return}
+  if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){$('mstat').textContent='App piano link didn’t load (v0.4).';return}
   const st=$('mstat');
   if(!navigator.requestMIDIAccess){st.textContent='This browser has no piano support (no Web MIDI).';toast('This browser can’t talk to the piano. Use Chrome on Android.');return}
   st.textContent='Connecting (browser)…';

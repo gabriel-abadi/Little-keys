@@ -1,15 +1,22 @@
 package com.gabrielabadi.littlekeys;
 
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.pm.PackageManager;
-import android.media.midi.MidiDevice;
-import android.media.midi.MidiDeviceInfo;
-import android.media.midi.MidiManager;
-import android.media.midi.MidiOutputPort;
-import android.media.midi.MidiReceiver;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.HandlerThread;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Build;
+
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -18,85 +25,149 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Reads key presses from USB/Bluetooth MIDI pianos with Android's own MIDI service
- *  and sends the raw bytes to the page as "midi" events. */
+/**
+ * Talks to a USB piano directly with Android's USB host API (USB-MIDI class packets),
+ * skipping Android's MIDI service, which hangs on some devices (Amazon Fire tablets).
+ * Also plays simple note sounds with AudioTrack, because Web Audio freezes those devices.
+ */
 @CapacitorPlugin(name = "NativeMidi")
 public class NativeMidiPlugin extends Plugin {
-    private MidiManager manager;
-    // MIDI work runs on its own thread so a slow MIDI service can't freeze the screen.
-    private Handler handler;
-    @Override
-    public void load() {
-        HandlerThread t = new HandlerThread("little-keys-midi");
-        t.start();
-        handler = new Handler(t.getLooper());
-    }
-    private final List<MidiDevice> devices = new ArrayList<>();
-    private final List<MidiOutputPort> ports = new ArrayList<>();
-    private final Set<Integer> opened = new HashSet<>();
-    private boolean callbackRegistered = false;
+    private static final String ACTION_PERMISSION = "com.gabrielabadi.littlekeys.USB_PERMISSION";
 
-    private final MidiReceiver receiver = new MidiReceiver() {
+    private UsbManager usb;
+    private UsbDeviceConnection conn;
+    private UsbInterface claimed;
+    private UsbDevice current;
+    private Thread reader;
+    private volatile boolean reading = false;
+    private PluginCall pendingCall;
+    private boolean receiverRegistered = false;
+
+    private final ExecutorService audio = Executors.newSingleThreadExecutor();
+    private final HashMap<String, short[]> toneCache = new HashMap<>();
+
+    private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
         @Override
-        public void onSend(byte[] msg, int offset, int count, long timestamp) {
-            JSArray data = new JSArray();
-            for (int i = 0; i < count; i++) data.put(msg[offset + i] & 0xFF);
-            JSObject ev = new JSObject();
-            ev.put("data", data);
-            notifyListeners("midi", ev);
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            UsbDevice dev = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+            if (ACTION_PERMISSION.equals(action)) {
+                PluginCall call = pendingCall;
+                pendingCall = null;
+                if (call == null) return;
+                if (dev != null && usb.hasPermission(dev)) {
+                    call.resolve(openAndReport(dev));
+                } else {
+                    call.reject("Permission to use the piano was refused", "PERMISSION_DENIED");
+                }
+            } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) {
+                if (dev != null && current != null && dev.getDeviceId() == current.getDeviceId()) {
+                    close();
+                    notifyListeners("devices", report(null));
+                }
+            }
         }
     };
 
-    @PluginMethod
-    public void connect(PluginCall call) {
-        Context ctx = getContext();
-        if (!ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MIDI)) {
-            call.reject("This device has no MIDI support", "NO_MIDI");
-            return;
-        }
-        manager = (MidiManager) ctx.getSystemService(Context.MIDI_SERVICE);
-        if (manager == null) {
-            call.reject("MIDI service unavailable", "NO_MIDI");
-            return;
-        }
-        if (!callbackRegistered) {
-            manager.registerDeviceCallback(new MidiManager.DeviceCallback() {
-                @Override
-                public void onDeviceAdded(MidiDeviceInfo info) {
-                    open(info);
-                    notifyListeners("devices", list());
-                }
-                @Override
-                public void onDeviceRemoved(MidiDeviceInfo info) {
-                    opened.remove(info.getId());
-                    notifyListeners("devices", list());
-                }
-            }, handler);
-            callbackRegistered = true;
-        }
-        handler.post(() -> {
-            for (MidiDeviceInfo info : manager.getDevices()) open(info);
-        });
-        // Opening is asynchronous; report what is attached after a short pause.
-        handler.postDelayed(() -> call.resolve(list()), 800);
+    @Override
+    public void load() {
+        usb = (UsbManager) getContext().getSystemService(Context.USB_SERVICE);
     }
 
-    private JSObject list() {
-        JSArray names = new JSArray();
-        if (manager != null) {
-            for (MidiDeviceInfo info : manager.getDevices()) {
-                if (info.getOutputPortCount() == 0) continue;
-                Bundle p = info.getProperties();
-                String n = p.getString(MidiDeviceInfo.PROPERTY_NAME);
-                if (n == null) n = p.getString(MidiDeviceInfo.PROPERTY_PRODUCT);
-                names.put(n == null ? "Piano" : n);
+    private void ensureReceiver() {
+        if (receiverRegistered) return;
+        IntentFilter f = new IntentFilter();
+        f.addAction(ACTION_PERMISSION);
+        f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        ContextCompat.registerReceiver(getContext(), usbReceiver, f, ContextCompat.RECEIVER_EXPORTED);
+        receiverRegistered = true;
+    }
+
+    @PluginMethod
+    public void connect(PluginCall call) {
+        if (usb == null) { call.reject("USB is not available on this device", "NO_USB"); return; }
+        ensureReceiver();
+        UsbDevice dev = findPiano();
+        if (dev == null) { call.resolve(report(null)); return; }
+        if (usb.hasPermission(dev)) { call.resolve(openAndReport(dev)); return; }
+        pendingCall = call;
+        Intent i = new Intent(ACTION_PERMISSION);
+        i.setPackage(getContext().getPackageName());
+        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0;
+        usb.requestPermission(dev, PendingIntent.getBroadcast(getContext(), 0, i, flags));
+    }
+
+    /** First USB device with a MIDI-streaming interface (audio class, subclass 3) that has an IN endpoint. */
+    private UsbDevice findPiano() {
+        for (UsbDevice d : usb.getDeviceList().values()) if (midiInterface(d) != null) return d;
+        return null;
+    }
+
+    private UsbInterface midiInterface(UsbDevice d) {
+        UsbInterface fallback = null;
+        for (int i = 0; i < d.getInterfaceCount(); i++) {
+            UsbInterface intf = d.getInterface(i);
+            if (inEndpoint(intf) == null) continue;
+            if (intf.getInterfaceClass() == UsbConstants.USB_CLASS_AUDIO && intf.getInterfaceSubclass() == 3) return intf;
+            if (intf.getInterfaceClass() == UsbConstants.USB_CLASS_VENDOR_SPEC && fallback == null) fallback = intf;
+        }
+        return fallback;
+    }
+
+    private UsbEndpoint inEndpoint(UsbInterface intf) {
+        for (int e = 0; e < intf.getEndpointCount(); e++) {
+            UsbEndpoint ep = intf.getEndpoint(e);
+            if (ep.getDirection() == UsbConstants.USB_DIR_IN &&
+                (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK || ep.getType() == UsbConstants.USB_ENDPOINT_XFER_INT)) return ep;
+        }
+        return null;
+    }
+
+    private JSObject openAndReport(UsbDevice dev) {
+        close();
+        UsbInterface intf = midiInterface(dev);
+        UsbDeviceConnection c = intf == null ? null : usb.openDevice(dev);
+        if (c == null || !c.claimInterface(intf, true)) {
+            if (c != null) c.close();
+            JSObject r = report(null);
+            r.put("error", "Could not open the piano");
+            return r;
+        }
+        conn = c; claimed = intf; current = dev;
+        final UsbEndpoint ep = inEndpoint(intf);
+        reading = true;
+        reader = new Thread(() -> {
+            byte[] buf = new byte[Math.max(64, ep.getMaxPacketSize())];
+            while (reading) {
+                int n = conn == null ? -1 : conn.bulkTransfer(ep, buf, buf.length, 500);
+                if (n <= 0) continue;
+                JSArray data = new JSArray();
+                // USB-MIDI packets are 4 bytes: cable/code index, then up to 3 MIDI bytes.
+                for (int i = 0; i + 3 < n + 1 && i + 4 <= n; i += 4) {
+                    int cin = buf[i] & 0x0F;
+                    int len = (cin == 0xC || cin == 0xD) ? 2 : (cin >= 0x8 && cin <= 0xE) ? 3 : 0;
+                    for (int k = 1; k <= len; k++) data.put(buf[i + k] & 0xFF);
+                }
+                if (data.length() > 0) {
+                    JSObject ev = new JSObject();
+                    ev.put("data", data);
+                    notifyListeners("midi", ev);
+                }
             }
+        }, "little-keys-usb-midi");
+        reader.start();
+        return report(dev);
+    }
+
+    private JSObject report(UsbDevice dev) {
+        JSArray names = new JSArray();
+        if (dev != null) {
+            String n = dev.getProductName();
+            names.put(n == null || n.isEmpty() ? "Piano" : n);
         }
         JSObject r = new JSObject();
         r.put("names", names);
@@ -104,23 +175,67 @@ public class NativeMidiPlugin extends Plugin {
         return r;
     }
 
-    private void open(MidiDeviceInfo info) {
-        // A device's "output" ports are the ones that send us notes.
-        if (info.getOutputPortCount() == 0 || opened.contains(info.getId())) return;
-        opened.add(info.getId());
-        manager.openDevice(info, device -> {
-            if (device == null) { opened.remove(info.getId()); return; }
-            devices.add(device);
-            for (int i = 0; i < info.getOutputPortCount(); i++) {
-                MidiOutputPort port = device.openOutputPort(i);
-                if (port != null) { port.connect(receiver); ports.add(port); }
-            }
-        }, handler);
+    private void close() {
+        reading = false;
+        if (reader != null) { try { reader.join(800); } catch (InterruptedException ignored) {} reader = null; }
+        if (conn != null) {
+            if (claimed != null) conn.releaseInterface(claimed);
+            conn.close();
+        }
+        conn = null; claimed = null; current = null;
+    }
+
+    /** Plays one note: { midi, dur } (dur in seconds). */
+    @PluginMethod
+    public void tone(PluginCall call) {
+        final int midi = call.getInt("midi", 60);
+        final double dur = Math.round(call.getDouble("dur", 0.5) * 20) / 20.0;
+        call.resolve();
+        audio.execute(() -> {
+            try {
+                String key = midi + "_" + dur;
+                short[] pcm = toneCache.get(key);
+                if (pcm == null) { pcm = makeTone(midi, dur); toneCache.put(key, pcm); }
+                AudioTrack t = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(22050)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(pcm.length * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+                t.write(pcm, 0, pcm.length);
+                t.play();
+                final AudioTrack done = t;
+                final long ms = (long) (pcm.length * 1000L / 22050) + 100;
+                new Thread(() -> {
+                    try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
+                    done.release();
+                }).start();
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private static short[] makeTone(int midi, double dur) {
+        int sr = 22050, n = (int) (sr * (dur + 0.4));
+        double f = 440 * Math.pow(2, (midi - 69) / 12.0), k = Math.log(1000) / n;
+        short[] out = new short[n];
+        for (int i = 0; i < n; i++) {
+            double t = (double) i / sr, ph = (f * t) % 1.0;
+            double tri = 4 * Math.abs(ph - 0.5) - 1;
+            double env = Math.min(1.0, i / 220.0) * Math.exp(-k * i);
+            out[i] = (short) Math.round((tri * 0.85 + 0.15 * Math.sin(4 * Math.PI * f * t)) * env * 0.6 * 32767);
+        }
+        return out;
     }
 
     @Override
     protected void handleOnDestroy() {
-        for (MidiOutputPort p : ports) try { p.close(); } catch (IOException ignored) {}
-        for (MidiDevice d : devices) try { d.close(); } catch (IOException ignored) {}
+        close();
+        if (receiverRegistered) { try { getContext().unregisterReceiver(usbReceiver); } catch (Exception ignored) {} }
+        audio.shutdown();
     }
 }
