@@ -361,7 +361,7 @@ function showConn(names){
 let nativeOn=false;
 async function connectNative(){
   const N=window.NativeMidi,st=$('mstat');
-  st.textContent='Connecting…';
+  st.textContent='Connecting (app v0.3)…';
   try{
     if(!nativeOn){
       await N.addListener('midi',e=>bytes(e.data||[]));
@@ -382,9 +382,10 @@ function wire(access){
 }
 $('midi').onclick=async()=>{
   if(window.NativeMidi){connectNative();return}
+  if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){$('mstat').textContent='App piano link didn’t load (v0.3).';return}
   const st=$('mstat');
   if(!navigator.requestMIDIAccess){st.textContent='This browser has no piano support (no Web MIDI).';toast('This browser can’t talk to the piano. Use Chrome on Android.');return}
-  st.textContent='Connecting…';
+  st.textContent='Connecting (browser)…';
   const slow=setTimeout(()=>{st.textContent='No answer from the browser after 5 seconds.'},5000);
   try{
     const a=await navigator.requestMIDIAccess();clearTimeout(slow);

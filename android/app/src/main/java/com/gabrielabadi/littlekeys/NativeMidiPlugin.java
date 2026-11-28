@@ -9,7 +9,7 @@ import android.media.midi.MidiOutputPort;
 import android.media.midi.MidiReceiver;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.Looper;
+import android.os.HandlerThread;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -29,7 +29,14 @@ import java.util.Set;
 @CapacitorPlugin(name = "NativeMidi")
 public class NativeMidiPlugin extends Plugin {
     private MidiManager manager;
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    // MIDI work runs on its own thread so a slow MIDI service can't freeze the screen.
+    private Handler handler;
+    @Override
+    public void load() {
+        HandlerThread t = new HandlerThread("little-keys-midi");
+        t.start();
+        handler = new Handler(t.getLooper());
+    }
     private final List<MidiDevice> devices = new ArrayList<>();
     private final List<MidiOutputPort> ports = new ArrayList<>();
     private final Set<Integer> opened = new HashSet<>();
@@ -73,9 +80,11 @@ public class NativeMidiPlugin extends Plugin {
             }, handler);
             callbackRegistered = true;
         }
-        for (MidiDeviceInfo info : manager.getDevices()) open(info);
+        handler.post(() -> {
+            for (MidiDeviceInfo info : manager.getDevices()) open(info);
+        });
         // Opening is asynchronous; report what is attached after a short pause.
-        handler.postDelayed(() -> call.resolve(list()), 600);
+        handler.postDelayed(() -> call.resolve(list()), 800);
     }
 
     private JSObject list() {
