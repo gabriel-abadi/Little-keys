@@ -335,23 +335,53 @@ $('kb').addEventListener('pointerdown',e=>{
 
 /* MIDI */
 let mCount=0,mLast='',mQueued=false,pend=[];
-function onMsg(e){
-  const d=e.data;mCount++;
-  if(d.length<3)return;
-  const s=d[0]&0xf0,n=d[1],v=d[2];
-  if(s===0x90&&v>0){mLast=NAMES[n%12]+(Math.floor(n/12)-1);pend.push(n)}
+function onMsg(e){bytes(e.data)}
+/* parses raw MIDI bytes, including several messages in one packet and running status */
+let rs=0,mb=[];
+function bytes(d){
+  for(const x of d){
+    if(x>=0xF8)continue;
+    if(x>=0x80){rs=x>=0xF0?0:x;mb=[];continue}
+    if(!rs)continue;
+    mb.push(x);
+    const need=((rs&0xf0)===0xC0||(rs&0xf0)===0xD0)?1:2;
+    if(mb.length===need){note(rs,mb[0],mb[1]||0);mb=[]}
+  }
+}
+function note(s0,n,v){
+  mCount++;
+  if((s0&0xf0)===0x90&&v>0){mLast=NAMES[n%12]+(Math.floor(n/12)-1);pend.push(n)}
   if(!mQueued){mQueued=true;requestAnimationFrame(()=>{mQueued=false;const q=pend;pend=[];q.forEach(hit);$('mstat').textContent=(mLast?'Last key: '+mLast+' · ':'')+mCount+' signals'})}
+}
+function showConn(names){
+  $('mstat').textContent=names.length?'Found: '+names.join(', '):'';
+  const b=$('midi');
+  if(names.length){b.classList.add('on');b.textContent='🎹 Piano connected'}else{b.classList.remove('on');b.textContent='🎹 Connect piano'}
+}
+let nativeOn=false;
+async function connectNative(){
+  const N=window.NativeMidi,st=$('mstat');
+  st.textContent='Connecting…';
+  try{
+    if(!nativeOn){
+      await N.addListener('midi',e=>bytes(e.data||[]));
+      await N.addListener('devices',r=>showConn(r.names||[]));
+      nativeOn=true;
+    }
+    const r=await N.connect();
+    showConn(r.names||[]);
+    toast(r.count?'Piano connected! Play a key.':'No piano found – check the cable and that the piano is on.');
+  }catch(e){st.textContent='Error: '+(e&&(e.code||e.message)||'unknown');toast('Couldn’t reach the piano.')}
 }
 function wire(access){
   let count=0;
   const names=[];
   for(const inp of access.inputs.values()){inp.onmidimessage=onMsg;count++;names.push(inp.name||'piano')}
-  $('mstat').textContent=count?'Found: '+names.join(', '):'';
-  const b=$('midi');
-  if(count){b.classList.add('on');b.textContent='🎹 Piano connected'}else{b.classList.remove('on');b.textContent='🎹 Connect piano'}
+  showConn(names);
   return count;
 }
 $('midi').onclick=async()=>{
+  if(window.NativeMidi){connectNative();return}
   const st=$('mstat');
   if(!navigator.requestMIDIAccess){st.textContent='This browser has no piano support (no Web MIDI).';toast('This browser can’t talk to the piano. Use Chrome on Android.');return}
   st.textContent='Connecting…';
@@ -396,5 +426,6 @@ $('eback').onclick=()=>{stopDemo();show('lib')};
 renderLib();
 }
 </script>
+<script type="module" src="./native.js"></script>
 </body>
 </html>
