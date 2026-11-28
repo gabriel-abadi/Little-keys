@@ -6,6 +6,7 @@
 <title>Little Keys</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Music&display=swap" rel="stylesheet">
 <style>
 /* VOICE: warm, playful, encouraging – for a small child and a parent
    IDEA: a colour-coded toy songbook; each note has its own colour
@@ -77,12 +78,31 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 .help code{color:var(--ink);background:var(--line);padding:1px 6px;border-radius:6px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
+/* read music */
+.tabs{display:flex;gap:4px;background:var(--line);padding:4px;border-radius:18px}
+.tabs button{box-shadow:none;background:transparent;font-weight:500}
+.tabs button.on{background:var(--card);box-shadow:0 2px 0 #0001;font-weight:600}
+.rlab{color:var(--soft);font-size:15px}
+#rpname{border:2px solid var(--line);border-radius:14px;padding:8px 12px;background:var(--card);width:11em;min-height:44px}
+.rstat{color:var(--soft);font-size:15px;text-align:center;margin:4px 0}
+.streak{letter-spacing:3px;color:#ffc53d}.streak .off{color:var(--line)}
+.staffbox{max-width:620px;margin:0 auto}
+.staff{width:100%;display:block;color:var(--ink);overflow:visible}
+.staff .sl{stroke:currentColor;stroke-width:1.1}
+.staff .clef{font-family:'Noto Music',serif}
+.lines{display:grid;gap:4px;margin:6px 0 10px}
+.lines .ln{border-radius:14px;padding:4px 8px;background:var(--card)}
+.lines .ln.cur{box-shadow:0 0 0 3px var(--acc)}
+.rmsg{text-align:center;font-size:20px;font-weight:500;margin:4px 0 12px;min-height:1.5em}
+.rkb{height:min(30vh,200px);min-height:150px}
+#read .seg{margin-bottom:8px}#read .seg button{min-height:40px;padding:6px 12px;font-size:15px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header>
   <h1>Little <span>Keys</span></h1>
+  <nav class="tabs" aria-label="Sections"><button id="tabPlay" type="button" class="on">🎈 Play</button><button id="tabRead" type="button">🎼 Read music</button></nav>
   <div class="row"><span id="mstat" class="mstat" aria-live="polite"></span><button id="midi" type="button">🎹 Connect piano</button></div>
 </header>
 
@@ -134,6 +154,17 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
     </div>
   </div>
 </section>
+<section id="read" class="view band">
+  <div class="row" style="margin-bottom:10px"><span class="rlab">Who’s playing?</span><div class="seg" id="rplayers" role="group" aria-label="Player" style="margin:0"></div><input id="rpname" maxlength="16" aria-label="Player name"></div>
+  <div class="seg" id="rmode" role="group" aria-label="What to practise"><button type="button" data-v="game" class="on">🎯 Note game</button><button type="button" data-v="song">🎵 Songs</button></div>
+  <div class="seg" id="rclef" role="group" aria-label="Clef"><button type="button" data-v="treble" class="on">Treble · right hand</button><button type="button" data-v="bass">Bass · left hand</button><button type="button" data-v="both">Both</button></div>
+  <div id="rbody"></div>
+  <div class="kbwrap"><div id="rkb" class="kb rkb"></div></div>
+  <div class="opts">
+    <label><input type="checkbox" id="rnames" checked> Show note names</label>
+    <label><input type="checkbox" id="roct" checked> Any octave counts</label>
+  </div>
+</section>
 <div id="toast" class="toast"></div>
 
 <script>
@@ -182,7 +213,7 @@ function finger(ns){
 
 let tt;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2600)}
-function show(v){for(const s of document.querySelectorAll('.view'))s.classList.toggle('show',s.id===v);window.scrollTo(0,0)}
+function show(v){for(const s of document.querySelectorAll('.view'))s.classList.toggle('show',s.id===v);$('tabPlay').classList.toggle('on',v!=='read');$('tabRead').classList.toggle('on',v==='read');window.scrollTo(0,0)}
 
 /* library */
 function renderLib(){
@@ -326,6 +357,7 @@ function draw(){
 }
 function flash(m,cls){const k=keys[m];if(!k)return;k.classList.remove('hitok','hitbad');k.classList.add(cls);clearTimeout(k._t);k._t=setTimeout(()=>k.classList.remove(cls),280)}
 function hit(m){
+  if($('read').classList.contains('show')){window.LK.onKey&&window.LK.onKey(m);return}
   if(!$('play').classList.contains('show')||pos>=notes.length||demo.length)return;
   const want=notes[pos].midi;
   const ok=$('anyOct').checked?(m%12===want%12):m===want;
@@ -450,10 +482,14 @@ $('edel').onclick=()=>{
   setTimeout(()=>{delete $('edel').dataset.sure;$('edel').textContent='Delete'},3000);
 };
 $('eback').onclick=()=>{stopDemo();show('lib')};
+$('tabPlay').onclick=()=>{stopDemo();renderLib();show('lib')};
 
+/* shared with the Read music tab (script below) */
+window.LK={parse,allSongs,tone,COL,NAMES,toast,show,esc,stopDemo};
 renderLib();
 }
 </script>
+<script type="module" src="./read.js"></script>
 <script type="module" src="./native.js"></script>
 </body>
 </html>
