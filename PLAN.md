@@ -18,6 +18,8 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 - Work happens both in Claude chat (cloud) and in Claude Code on a computer for on-device debugging (adb logcat).
 
 ## Known issues
+- Fire tablet: the APK's WebView also froze on requestMIDIAccess, so the app now uses a native plugin (`NativeMidiPlugin.java`, android.media.midi) whenever it runs as the Android app; `native.js` exposes it as `window.NativeMidi`. Untested on the Fire yet.
+- APKs are signed with a fixed debug key (`android/app/debug.keystore`) so updates install over the old app.
 - Amazon Fire tablet, Silk browser: tapping "Connect piano" (requestMIDIAccess) freezes and then closes the browser. Not fixable in page code. Options: install the APK (WebView may also crash – untested), or add a native Capacitor plugin using android.media.midi that feeds notes to the page. Microphone mode was considered and cancelled.
 
 ## Next
