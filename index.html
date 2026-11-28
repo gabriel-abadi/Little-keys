@@ -26,6 +26,7 @@ h1 span{color:var(--acc)}
 h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 .band{padding:8px max(4vw,14px) 28px;max-width:1240px;margin:0 auto}
 #midi.on{background:var(--ok);color:#fff;box-shadow:0 3px 0 #1d8a50}
+.mstat{font-size:14px;color:var(--soft)}
 .hint{color:var(--soft);font-size:15px;margin:4px 0 14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:14px}
 .song{text-align:left;padding:16px;border-radius:20px;display:flex;flex-direction:column;gap:8px;min-height:120px}
@@ -56,12 +57,10 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 .kb{position:relative;display:flex;height:min(42vh,260px);min-height:170px;user-select:none;touch-action:manipulation}
 .w{flex:1 0 36px;position:relative;background:#fff;border:2px solid #2a1d3d;border-radius:0 0 12px 12px;margin-right:-2px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:10px;color:#6d5f80;font-weight:600;font-size:18px}
 .b{position:absolute;top:0;height:60%;background:#2a1d3d;border-radius:0 0 8px 8px;z-index:2}
-.k.target{animation:glow 1s ease-in-out infinite}
 .w.target{background:var(--c);color:#fff}
 .b.target{background:var(--c)}
 .k.hitok{background:var(--ok)!important}
 .k.hitbad{background:var(--bad)!important;animation:shake .3s}
-@keyframes glow{50%{filter:brightness(1.25)}}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .done{text-align:center;padding:30px 10px}
 .stars{font-size:64px;letter-spacing:8px;color:#ffc53d;line-height:1.1}
@@ -84,7 +83,7 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 <body>
 <header>
   <h1>Little <span>Keys</span></h1>
-  <button id="midi" type="button">🎹 Connect piano</button>
+  <div class="row"><span id="mstat" class="mstat" aria-live="polite"></span><button id="midi" type="button">🎹 Connect piano</button></div>
 </header>
 
 <section id="lib" class="view show band">
@@ -297,9 +296,9 @@ function draw(){
   lane.innerHTML=notes.slice(pos,pos+8).map((n,i)=>`<div class="bub${i?'':' now'}${n.len>1?' long':''}" style="background:${COL[n.letter]};color:${COL[n.letter]}"><span class="bl">${esc(n.label)}<small>${n.f}</small></span></div>`).join('');
   const n=notes[pos],k=keys[n.midi];
   for(const f of document.querySelectorAll('.fg'))f.remove();
-  if(k){const f=document.createElement('b');f.className='fg';f.textContent=n.f;k.append(f);k.classList.add('target');k.style.setProperty('--c',COL[n.letter]);k.scrollIntoView({block:'nearest',inline:'nearest'})}
+  if(k){const f=document.createElement('b');f.className='fg';f.textContent=n.f;k.append(f);k.classList.add('target');k.style.setProperty('--c',COL[n.letter]);const w=k.closest('.kbwrap'),x=k.offsetLeft;if(x<w.scrollLeft||x+k.offsetWidth>w.scrollLeft+w.clientWidth)w.scrollLeft=x-w.clientWidth/2}
 }
-function flash(m,cls){const k=keys[m];if(!k)return;k.classList.remove('hitok','hitbad');void k.offsetWidth;k.classList.add(cls);setTimeout(()=>k.classList.remove(cls),280)}
+function flash(m,cls){const k=keys[m];if(!k)return;k.classList.remove('hitok','hitbad');k.classList.add(cls);clearTimeout(k._t);k._t=setTimeout(()=>k.classList.remove(cls),280)}
 function hit(m){
   if(!$('play').classList.contains('show')||pos>=notes.length||demo.length)return;
   const want=notes[pos].midi;
@@ -335,10 +334,19 @@ $('kb').addEventListener('pointerdown',e=>{
 });
 
 /* MIDI */
-function onMsg(e){const[s,n,v]=e.data;if((s&0xf0)===0x90&&v>0)hit(n)}
+let mCount=0,mLast='',mQueued=false,pend=[];
+function onMsg(e){
+  const d=e.data;mCount++;
+  if(d.length<3)return;
+  const s=d[0]&0xf0,n=d[1],v=d[2];
+  if(s===0x90&&v>0){mLast=NAMES[n%12]+(Math.floor(n/12)-1);pend.push(n)}
+  if(!mQueued){mQueued=true;requestAnimationFrame(()=>{mQueued=false;const q=pend;pend=[];q.forEach(hit);$('mstat').textContent=(mLast?'Last key: '+mLast+' · ':'')+mCount+' signals'})}
+}
 function wire(access){
   let count=0;
-  for(const inp of access.inputs.values()){inp.onmidimessage=onMsg;count++}
+  const names=[];
+  for(const inp of access.inputs.values()){inp.onmidimessage=onMsg;count++;names.push(inp.name||'piano')}
+  $('mstat').textContent=count?'Found: '+names.join(', '):'';
   const b=$('midi');
   if(count){b.classList.add('on');b.textContent='🎹 Piano connected'}else{b.classList.remove('on');b.textContent='🎹 Connect piano'}
   return count;
