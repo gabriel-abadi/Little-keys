@@ -45,9 +45,14 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 .bub{flex:none;width:64px;height:64px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;font-size:26px;opacity:.55;transform:scale(.8);transition:transform .2s,opacity .2s;text-shadow:0 1px 2px #0005;box-shadow:inset 0 -6px 0 #0002}
 .bub.now{width:96px;height:96px;font-size:42px;opacity:1;transform:scale(1);box-shadow:inset 0 -8px 0 #0002,0 0 0 6px var(--card),0 0 0 9px currentColor}
 .bub.long{border-radius:32px;width:96px}.bub.now.long{width:136px;border-radius:48px}
+.bl{color:#fff;display:flex;flex-direction:column;align-items:center;line-height:1}
+.bl small{font-size:.5em;margin-top:3px;background:#fff3;border-radius:8px;padding:1px 6px}
+.fg{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:30px;height:30px;border-radius:50%;background:#fff;color:#2a1d3d;display:grid;place-items:center;font-size:18px;font-weight:600;box-shadow:0 1px 3px #0005}
+.w .fg{top:auto;bottom:40px}
+.fhint{color:var(--soft);font-size:15px;margin:0 0 8px}
 .kbwrap{overflow-x:auto;padding-bottom:6px}
 .kb{position:relative;display:flex;height:min(42vh,260px);min-height:170px;user-select:none;touch-action:manipulation}
-.w{flex:1 0 44px;position:relative;background:#fff;border:2px solid #2a1d3d;border-radius:0 0 12px 12px;margin-right:-2px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:10px;color:#6d5f80;font-weight:600;font-size:18px}
+.w{flex:1 0 36px;position:relative;background:#fff;border:2px solid #2a1d3d;border-radius:0 0 12px 12px;margin-right:-2px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:10px;color:#6d5f80;font-weight:600;font-size:18px}
 .b{position:absolute;top:0;height:60%;background:#2a1d3d;border-radius:0 0 8px 8px;z-index:2}
 .k.target{animation:glow 1s ease-in-out infinite}
 .w.target{background:var(--c);color:#fff}
@@ -96,6 +101,7 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
   <div id="stage">
     <div id="lane" class="lane" aria-live="polite"></div>
   </div>
+  <p class="fhint">The small number is the finger to use: 1 thumb, 2 pointer, 3 middle, 4 ring, 5 little finger.</p>
   <div class="kbwrap"><div id="kb" class="kb"></div></div>
   <div class="opts">
     <label><input type="checkbox" id="anyOct" checked> Any octave counts</label>
@@ -114,7 +120,7 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
     <div class="help">
       Type notes with spaces between them: <code>C D E F G</code>.<br>
       Sharps: <code>F#</code> · flats: <code>Bb</code> · higher or lower: <code>C5</code>, <code>G3</code> (plain letters are around middle C).<br>
-      Long note: add a dash, <code>G-</code>. Use <code>|</code> or new lines to split phrases; they’re ignored when playing.
+      Long note: add a dash, <code>G-</code>. Fingers are added automatically; to choose one yourself, add it after a slash: <code>C/1</code>. Use <code>|</code> or new lines to split phrases; they’re ignored when playing.
     </div>
   </div>
 </section>
@@ -143,14 +149,25 @@ const allSongs=()=>[...BUILTIN,...custom];
 function parse(txt){
   const out=[],bad=[];
   for(const t of txt.split(/[\s|,]+/).filter(Boolean)){
-    const m=t.match(/^([A-Ga-g])([#b]?)(\d)?(-*)$/);
+    const m=t.match(/^([A-Ga-g])([#b]?)(\d)?(-*)(?:\/([1-5]))?$/);
     if(!m){bad.push(t);continue}
     const L=m[1].toUpperCase(),oct=m[3]?+m[3]:4;
     const midi=(oct+1)*12+SEMI[L]+(m[2]==='#'?1:m[2]==='b'?-1:0);
     if(midi<21||midi>108){bad.push(t);continue}
-    out.push({midi,letter:L,label:L+(m[2]==='#'?'♯':m[2]==='b'?'♭':''),len:1+m[4].length});
+    out.push({midi,letter:L,label:L+(m[2]==='#'?'♯':m[2]==='b'?'♭':''),len:1+m[4].length,wi:oct*7+'CDEFGAB'.indexOf(L),fix:m[5]?+m[5]:0});
   }
+  finger(out);
   return{notes:out,bad};
+}
+/* right-hand five-finger positions: group notes that fit within 5 white keys, thumb on the lowest */
+function finger(ns){
+  let i=0;
+  while(i<ns.length){
+    let lo=ns[i].wi,hi=lo,j=i;
+    while(j<ns.length){const a=Math.min(lo,ns[j].wi),b=Math.max(hi,ns[j].wi);if(b-a>4)break;lo=a;hi=b;j++}
+    for(let k=i;k<j;k++)ns[k].f=ns[k].fix||ns[k].wi-lo+1;
+    i=j;
+  }
 }
 
 let tt;
@@ -196,11 +213,10 @@ function tone(midi,dur=.5,when=0){
 let song=null,notes=[],pos=0,miss=0,keys={},lo=60,hi=71,demo=[];
 function buildKb(){
   const min=Math.min(...notes.map(n=>n.midi)),max=Math.max(...notes.map(n=>n.midi));
-  lo=Math.floor(min/12)*12;hi=Math.floor(max/12)*12+11;
-  if(hi-lo<11)hi=lo+11;
+  lo=Math.min(48,Math.floor(min/12)*12);hi=Math.max(83,Math.floor(max/12)*12+11);
   const kb=$('kb');kb.innerHTML='';keys={};
   const whites=[];for(let m=lo;m<=hi;m++)if(!NAMES[m%12].includes('#'))whites.push(m);
-  kb.style.minWidth=whites.length*44+'px';
+  kb.style.minWidth=whites.length*36+'px';
   const ww=100/whites.length;
   for(let m=lo;m<=hi;m++){
     const black=NAMES[m%12].includes('#'),k=document.createElement('div');
@@ -223,9 +239,10 @@ function draw(){
   for(const k of Object.values(keys)){k.classList.remove('target');k.style.removeProperty('--c')}
   if(pos>=notes.length){finish();return}
   const lane=$('lane');
-  lane.innerHTML=notes.slice(pos,pos+8).map((n,i)=>`<div class="bub${i?'':' now'}${n.len>1?' long':''}" style="background:${COL[n.letter]};color:${COL[n.letter]}"><span style="color:#fff">${esc(n.label)}</span></div>`).join('');
+  lane.innerHTML=notes.slice(pos,pos+8).map((n,i)=>`<div class="bub${i?'':' now'}${n.len>1?' long':''}" style="background:${COL[n.letter]};color:${COL[n.letter]}"><span class="bl">${esc(n.label)}<small>${n.f}</small></span></div>`).join('');
   const n=notes[pos],k=keys[n.midi];
-  if(k){k.classList.add('target');k.style.setProperty('--c',COL[n.letter]);k.scrollIntoView({block:'nearest',inline:'nearest'})}
+  for(const f of document.querySelectorAll('.fg'))f.remove();
+  if(k){const f=document.createElement('b');f.className='fg';f.textContent=n.f;k.append(f);k.classList.add('target');k.style.setProperty('--c',COL[n.letter]);k.scrollIntoView({block:'nearest',inline:'nearest'})}
 }
 function flash(m,cls){const k=keys[m];if(!k)return;k.classList.remove('hitok','hitbad');void k.offsetWidth;k.classList.add(cls);setTimeout(()=>k.classList.remove(cls),280)}
 function hit(m){
