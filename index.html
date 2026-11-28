@@ -34,6 +34,8 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 .dots i{width:12px;height:12px;border-radius:50%}
 .song small{color:var(--soft);font-size:14px}
 .new{border:3px dashed var(--line);background:transparent;box-shadow:none;align-items:center;justify-content:center;font-weight:600;color:var(--soft)}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.seg button.on{background:var(--ink);color:var(--bg);box-shadow:none}
+.keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px}.keys button{font-size:20px;font-weight:600;min-height:56px;color:#fff;text-shadow:0 1px 2px #0005}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .view{display:none}.view.show{display:block}
 /* play */
@@ -89,6 +91,15 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
   <h2>Pick a song</h2>
   <p class="hint">Plug the piano into the phone with a USB‑C cable, tap “Connect piano”, then pick a song. You can also tap the keys on screen.</p>
   <div id="songs" class="grid"></div>
+  <h2 style="margin-top:32px">Practise scales</h2>
+  <p class="hint">Pick a scale and a hand, then tap a key to start. Full scales go one octave up and back down with standard fingering.</p>
+  <div class="seg" id="stype" role="group" aria-label="Scale type">
+    <button type="button" data-v="5maj" class="on">5‑finger major</button><button type="button" data-v="5min">5‑finger minor</button><button type="button" data-v="maj">Major</button><button type="button" data-v="nmin">Natural minor</button><button type="button" data-v="hmin">Harmonic minor</button>
+  </div>
+  <div class="seg" id="shand" role="group" aria-label="Hand">
+    <button type="button" data-v="R" class="on">✋ Right hand</button><button type="button" data-v="L">🤚 Left hand</button>
+  </div>
+  <div id="skeys" class="keys"></div>
 </section>
 
 <section id="play" class="view band">
@@ -229,10 +240,54 @@ function buildKb(){
 }
 function labels(){for(const l of document.querySelectorAll('.lbl'))l.style.visibility=$('names').checked?'visible':'hidden'}
 function start(id){
-  song=allSongs().find(s=>s.id===id);if(!song)return;
-  notes=parse(song.notes).notes;if(!notes.length){toast('This song has no notes yet');return}
-  $('ptitle').textContent=song.name;show('play');buildKb();restart();
+  const sg=allSongs().find(s=>s.id===id);if(!sg)return;
+  const ns=parse(sg.notes).notes;if(!ns.length){toast('This song has no notes yet');return}
+  startList(sg.name,ns);
 }
+function startList(name,ns){song={name};notes=ns;$('ptitle').textContent=name;show('play');buildKb();restart()}
+
+/* scales */
+const STEPS={maj:[0,2,4,5,7,9,11,12],nmin:[0,2,3,5,7,8,10,12],hmin:[0,2,3,5,7,8,11,12]};
+const TON={maj:['C','G','D','A','E','B','F#','Db','Ab','Eb','Bb','F'],min:['A','E','B','F#','C#','G#','Eb','Bb','F','C','G','D']};
+const STD={R:'12312345',L:'54321321'};
+const FG={
+ R:{maj:{B:'12312345',F:'12341234','F#':'23412312',Db:'23123412',Ab:'34123123',Eb:'31234123',Bb:'41231234'},
+    min:{F:'12341234','F#':'34123123','C#':'34123123','G#':'34123123',Eb:'31234123',Bb:'21231234'}},
+ L:{maj:{B:'43214321','F#':'43213214',Db:'32143213',Ab:'32143213',Eb:'32143213',Bb:'32143213'},
+    min:{B:'43214321','F#':'43213214','C#':'32143213','G#':'32143213',Eb:'21432132',Bb:'21321432'}}};
+let sType='5maj',sHand='R';
+function spell(ton,steps,oct){
+  const L0='CDEFGAB'.indexOf(ton[0]),acc=ton[1]==='#'?1:ton[1]==='b'?-1:0,base=(oct+1)*12+SEMI[ton[0]]+acc;
+  return steps.map((st,i)=>{
+    const li=L0+i,L='CDEFGAB'[li%7],o=oct+Math.floor(li/7),midi=base+st,a=midi-((o+1)*12+SEMI[L]);
+    return{midi,letter:L,label:L+({2:'𝄪',1:'♯',0:'','-1':'♭','-2':'𝄫'}[a]),len:1,wi:o*7+li%7};
+  });
+}
+function scaleNotes(type,ton,hand){
+  const oct=hand==='R'?4:3,five=type[0]==='5',mode=type==='maj'||type==='5maj'?'maj':'min';
+  const steps=five?STEPS[mode==='maj'?'maj':'nmin'].slice(0,5):STEPS[type];
+  const up=spell(ton,steps,oct);
+  const f=five?(hand==='R'?'12345':'54321'):(FG[hand][mode][ton]||STD[hand]);
+  up.forEach((n,i)=>n.f=+f[i]);
+  const down=up.slice(0,-1).reverse().map(n=>({...n}));
+  const all=[...up,...down];all[all.length-1].len=2;
+  return all;
+}
+function renderKeys(){
+  const list=TON[sType==='maj'||sType==='5maj'?'maj':'min'];
+  $('skeys').innerHTML=list.map(t=>`<button type="button" data-k="${t}" style="background:${COL[t[0]]}">${t.replace('#','♯').replace('b','♭')}</button>`).join('');
+}
+for(const id of ['stype','shand'])$(id).addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  for(const x of $(id).children)x.classList.toggle('on',x===b);
+  if(id==='stype'){sType=b.dataset.v;renderKeys()}else sHand=b.dataset.v;
+});
+$('skeys').addEventListener('click',e=>{
+  const b=e.target.closest('[data-k]');if(!b)return;const t=b.dataset.k;
+  const nm={'5maj':'5‑finger major','5min':'5‑finger minor',maj:'major',nmin:'natural minor',hmin:'harmonic minor'}[sType];
+  startList(`${t.replace('#','♯').replace('b','♭')} ${nm} · ${sHand==='R'?'right':'left'} hand`,scaleNotes(sType,t,sHand));
+});
+renderKeys();
 function restart(){stopDemo();pos=0;miss=0;$('stage').innerHTML='<div id="lane" class="lane" aria-live="polite"></div>';draw()}
 function draw(){
   $('prog').style.width=(pos/notes.length*100)+'%';
