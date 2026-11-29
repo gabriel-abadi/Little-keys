@@ -8,6 +8,7 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 - Song editor: notes typed as `C D E F#  G3  Bb5`, `-` lengthens a note, `/n` sets a finger. Custom songs saved in localStorage.
 - Auto right-hand fingering (five-finger positions), finger numbers shown on bubbles and target key.
 - Scales: 5-finger major/minor, major, natural & harmonic minor, all 12 keys, right or left hand, 1 octave up and down, standard fingerings.
+- **Read music** tab (`read.js`): songs drawn on a treble, bass or grand staff from the same song data (rests come from the gaps in note start times `t`), note names under notes (switchable), a note-reading game that adds notes level by level, three players with separate game levels and best stars per song (localStorage `lk-players`).
 - Node project (Vite) + Capacitor Android wrapper; GitHub Actions builds a debug APK and attaches it to the `latest` release.
 
 ## Decisions
@@ -26,4 +27,5 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 1. Install the APK on phone and Fire tablet; test piano connection.
 2. If WebView MIDI fails on Fire: native MIDI plugin.
 3. Falling-notes play-along with tap-to-record rhythm.
-4. Later: MIDI file import, progress per song, left-hand / both-hands songs.
+4. Read music: bar lines and time signature once the song format has them; eighth notes.
+5. Later: MIDI file import, progress per song, left-hand / both-hands songs.
