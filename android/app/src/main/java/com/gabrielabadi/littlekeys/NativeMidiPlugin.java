@@ -44,7 +44,9 @@ public class NativeMidiPlugin extends Plugin {
     private UsbDevice current;
     private Thread reader;
     private volatile boolean reading = false;
-    private PluginCall pendingCall;
+    private volatile boolean waitingForPermission = false;
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean receiverRegistered = false;
 
     private final ExecutorService audio = Executors.newSingleThreadExecutor();
@@ -56,13 +58,14 @@ public class NativeMidiPlugin extends Plugin {
             String action = intent.getAction();
             UsbDevice dev = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
             if (ACTION_PERMISSION.equals(action)) {
-                PluginCall call = pendingCall;
-                pendingCall = null;
-                if (call == null) return;
+                if (!waitingForPermission) return;
+                waitingForPermission = false;
                 if (dev != null && usb.hasPermission(dev)) {
-                    call.resolve(openAndReport(dev));
+                    status("Permission given. Opening the piano…");
+                    work.execute(() -> finish(openAndReport(dev)));
                 } else {
-                    call.reject("Permission to use the piano was refused", "PERMISSION_DENIED");
+                    status("Permission to use the piano was refused. Tap Connect piano and choose OK.");
+                    finish(report(null));
                 }
             } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) {
                 if (dev != null && current != null && dev.getDeviceId() == current.getDeviceId()) {
@@ -87,18 +90,74 @@ public class NativeMidiPlugin extends Plugin {
         receiverRegistered = true;
     }
 
+    /** Sends a progress line to the page, so we can see which step a problem happens at. */
+    private void status(String text) {
+        JSObject o = new JSObject();
+        o.put("text", text);
+        notifyListeners("status", o);
+    }
+
+    /** Sends the final result of a connect attempt to the page. */
+    private void finish(JSObject r) {
+        r.put("done", true);
+        notifyListeners("devices", r);
+    }
+
+    /**
+     * Starts connecting and returns at once. Progress arrives as "status" events
+     * and the result as a "devices" event, so a slow step can never block the page.
+     */
     @PluginMethod
     public void connect(PluginCall call) {
         if (usb == null) { call.reject("USB is not available on this device", "NO_USB"); return; }
         ensureReceiver();
-        UsbDevice dev = findPiano();
-        if (dev == null) { call.resolve(report(null)); return; }
-        if (usb.hasPermission(dev)) { call.resolve(openAndReport(dev)); return; }
-        pendingCall = call;
-        Intent i = new Intent(ACTION_PERMISSION);
-        i.setPackage(getContext().getPackageName());
-        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0;
-        usb.requestPermission(dev, PendingIntent.getBroadcast(getContext(), 0, i, flags));
+        call.resolve();
+        work.execute(this::connectSteps);
+    }
+
+    private void connectSteps() {
+        try {
+            status("Looking for the piano…");
+            HashMap<String, UsbDevice> all = usb.getDeviceList();
+            UsbDevice dev = findPiano();
+            if (dev == null) {
+                StringBuilder seen = new StringBuilder();
+                for (UsbDevice d : all.values()) {
+                    if (seen.length() > 0) seen.append(", ");
+                    seen.append(nameOf(d));
+                }
+                status(all.isEmpty()
+                    ? "The tablet sees no USB device. Check the cable and adapter, and that the piano is on."
+                    : "USB devices seen, but none is a piano: " + seen);
+                finish(report(null));
+                return;
+            }
+            if (usb.hasPermission(dev)) {
+                status("Found " + nameOf(dev) + ". Opening it…");
+                finish(openAndReport(dev));
+                return;
+            }
+            status("Found " + nameOf(dev) + ". Asking permission – a popup should appear…");
+            waitingForPermission = true;
+            Intent i = new Intent(ACTION_PERMISSION);
+            i.setPackage(getContext().getPackageName());
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0;
+            usb.requestPermission(dev, PendingIntent.getBroadcast(getContext(), 0, i, flags));
+            main.postDelayed(() -> {
+                if (!waitingForPermission) return;
+                waitingForPermission = false;
+                status("No permission popup came. Unplug the piano cable, plug it back in, tap OK on the popup, then tap Connect piano.");
+                finish(report(null));
+            }, 15000);
+        } catch (Exception e) {
+            status("Problem: " + e);
+            finish(report(null));
+        }
+    }
+
+    private String nameOf(UsbDevice d) {
+        String n = d.getProductName();
+        return n == null || n.isEmpty() ? "USB device " + d.getVendorId() + ":" + d.getProductId() : n;
     }
 
     /** First USB device with a MIDI-streaming interface (audio class, subclass 3) that has an IN endpoint. */
@@ -130,13 +189,16 @@ public class NativeMidiPlugin extends Plugin {
     private JSObject openAndReport(UsbDevice dev) {
         close();
         UsbInterface intf = midiInterface(dev);
-        UsbDeviceConnection c = intf == null ? null : usb.openDevice(dev);
-        if (c == null || !c.claimInterface(intf, true)) {
-            if (c != null) c.close();
-            JSObject r = report(null);
-            r.put("error", "Could not open the piano");
-            return r;
+        if (intf == null) { status("This device has no MIDI connection."); return report(null); }
+        UsbDeviceConnection c = usb.openDevice(dev);
+        if (c == null) { status("The tablet would not open the piano (openDevice failed)."); return report(null); }
+        status("Opened. Taking over the piano's MIDI connection…");
+        if (!c.claimInterface(intf, true)) {
+            c.close();
+            status("Could not take over the piano's MIDI connection (claimInterface failed).");
+            return report(null);
         }
+        status("Connected to " + nameOf(dev) + ".");
         conn = c; claimed = intf; current = dev;
         final UsbEndpoint ep = inEndpoint(intf);
         reading = true;
@@ -237,5 +299,6 @@ public class NativeMidiPlugin extends Plugin {
         close();
         if (receiverRegistered) { try { getContext().unregisterReceiver(usbReceiver); } catch (Exception ignored) {} }
         audio.shutdown();
+        work.shutdown();
     }
 }

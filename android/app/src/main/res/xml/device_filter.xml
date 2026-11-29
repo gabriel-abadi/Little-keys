@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB MIDI devices (audio class, MIDI streaming subclass) and Alesis keyboards. -->
+<resources>
+    <usb-device class="1" subclass="3" />
+    <usb-device vendor-id="5042" />
+</resources>

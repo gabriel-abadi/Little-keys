@@ -20,6 +20,7 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 
 ## Known issues
 - Fire tablet: Web Audio freezes the WebView, and Android's MIDI service (MidiManager) hangs. So in the Android app, `NativeMidiPlugin.java` reads the piano directly with the USB host API (USB-MIDI 4-byte packets) and plays notes with AudioTrack (`NativeMidi.tone`). `native.js` exposes it as `window.NativeMidi`. Browser version still uses Web MIDI + Web Audio.
+- v0.5: Fire HD 10 (11th gen) + Alesis Teacher's Choice 61 over USB gave "Error: NO_ANSWER" with no permission popup. Connect now runs in the background and shows each step under the button; plugging in the piano offers to open Little Keys (USB_DEVICE_ATTACHED filter), which also grants USB permission.
 - APKs are signed with a fixed debug key (`android/app/debug.keystore`) so updates install over the old app.
 - Amazon Fire tablet, Silk browser: tapping "Connect piano" (requestMIDIAccess) freezes and then closes the browser. Not fixable in page code. Options: install the APK (WebView may also crash – untested), or add a native Capacitor plugin using android.media.midi that feeds notes to the page. Microphone mode was considered and cancelled.
 
