@@ -3,15 +3,16 @@
 A simple Simply-Piano-style app for a child learning piano. A digital piano connects to an Android phone/tablet over USB-C (USB MIDI). Parent wants to add custom songs.
 
 ## Done
-- Single-page web app (`index.html`), live on GitHub Pages: https://gabriel-abadi.github.io/Little-keys/ (path is case-sensitive).
+- React app (moved from one `index.html` in Dec 2026, same features), live on GitHub Pages: https://gabriel-abadi.github.io/Little-keys/ (path is case-sensitive).
 - Web MIDI input (Chrome on Android works). On-screen keyboard (3+ octaves), wait mode, stars.
 - Song editor: notes typed as `C D E F#  G3  Bb5`, `-` lengthens a note, `/n` sets a finger. Custom songs saved in localStorage.
 - Auto right-hand fingering (five-finger positions), finger numbers shown on bubbles and target key.
 - Scales: 5-finger major/minor, major, natural & harmonic minor, all 12 keys, right or left hand, 1 octave up and down, standard fingerings.
-- **Read music** tab (`read.js`): songs drawn on a treble, bass or grand staff from the same song data (rests come from the gaps in note start times `t`), note names under notes (switchable), a note-reading game that adds notes level by level, three players with separate game levels and best stars per song (localStorage `lk-players`).
+- **Read music** tab (`src/screens/ReadMusic.jsx`): songs drawn on a treble, bass or grand staff from the same song data (rests come from the gaps in note start times `t`), note names under notes (switchable), a note-reading game that adds notes level by level, three players with separate game levels and best stars per song (localStorage `lk-players`).
 - Node project (Vite) + Capacitor Android wrapper; GitHub Actions builds a debug APK and attaches it to the `latest` release.
 
 ## Decisions
+- Framework: React (chosen over Blazor and Angular: light on the Fire tablet, keeps Vite + Capacitor and the native piano code).
 - APK first, then timing.
 - Timing view: **falling notes** onto the keyboard (Synthesia/Simply Piano style).
 - Rhythm entry: **tap the rhythm** – type the notes, then tap along to record timing.
@@ -19,7 +20,7 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 - Work happens both in Claude chat (cloud) and in Claude Code on a computer for on-device debugging (adb logcat).
 
 ## Known issues
-- Fire tablet: Web Audio freezes the WebView, and Android's MIDI service (MidiManager) hangs. So in the Android app, `NativeMidiPlugin.java` reads the piano directly with the USB host API (USB-MIDI 4-byte packets) and plays notes with AudioTrack (`NativeMidi.tone`). `native.js` exposes it as `window.NativeMidi`. Browser version still uses Web MIDI + Web Audio.
+- Fire tablet: Web Audio freezes the WebView, and Android's MIDI service (MidiManager) hangs. So in the Android app, `NativeMidiPlugin.java` reads the piano directly with the USB host API (USB-MIDI 4-byte packets) and plays notes with AudioTrack (`NativeMidi.tone`). `src/piano/native.js` registers it as `NativeMidi`. Browser version still uses Web MIDI + Web Audio.
 - v0.5: Fire HD 10 (11th gen) + Alesis Teacher's Choice 61 over USB gave "Error: NO_ANSWER" with no permission popup. Connect now runs in the background and shows each step under the button; plugging in the piano offers to open Little Keys (USB_DEVICE_ATTACHED filter), which also grants USB permission.
 - APKs are signed with a fixed debug key (`android/app/debug.keystore`) so updates install over the old app.
 - Amazon Fire tablet, Silk browser: tapping "Connect piano" (requestMIDIAccess) freezes and then closes the browser. Not fixable in page code. Options: install the APK (WebView may also crash – untested), or add a native Capacitor plugin using android.media.midi that feeds notes to the page. Microphone mode was considered and cancelled.
