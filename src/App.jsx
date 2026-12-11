@@ -22,7 +22,7 @@ export default function App() {
   const [editId, setEditId] = useState(null);
   const [scale, setScale] = useState({ type: '5maj', hand: 'R' });
   const [playOpts, setPlayOpts] = useState({ anyOct: true, names: true, snd: true });
-  const [read, setRead] = useState({ mode: 'game', clef: 'treble', songId: null, names: true, anyOct: true });
+  const [read, setRead] = useState({ mode: 'game', clef: 'treble', songId: null, names: true, anyOct: true, marks: false });
 
   const [drum, setDrum] = useState({ tab: 'ex', exId: null, hints: true });
 

@@ -5,7 +5,7 @@ import { tone } from '../piano/sound.js';
 import { pressKey, useNoteInput } from '../piano/keys.js';
 import { useTimers } from '../hooks/useTimers.js';
 import { useToast } from '../components/Toast.jsx';
-import { Keyboard } from '../components/Keyboard.jsx';
+import { Keyboard, THUMB } from '../components/Keyboard.jsx';
 import { CW, Staff } from '../components/Staff.jsx';
 
 const LV = {
@@ -30,7 +30,7 @@ function pick(player, clef, prevX) {
   return { c, x, n: parse(x).notes[0], wrong: 0, ok: false, praise: PRAISE[Math.floor(Math.random() * 4)] };
 }
 
-export function NoteGame({ player, updatePlayer, clef, names, anyOct }) {
+export function NoteGame({ player, updatePlayer, clef, names, anyOct, marks }) {
   const toast = useToast();
   const kb = useRef(null);
   const timers = useTimers();
@@ -71,6 +71,8 @@ export function NoteGame({ player, updatePlayer, clef, names, anyOct }) {
   const lvlTxt = clef === 'both' ? `${game.c === 'treble' ? 'Treble' : 'Bass'} level ${g.lvl + 1} of ${max}` : `Level ${g.lvl + 1} of ${max}`;
   const st = Math.min(g.streak, NEED);
   const lo = clef === 'treble' ? 57 : 36, hi = clef === 'bass' ? 64 : 84;
+  // Landmarks: always when ticked, otherwise only after a wrong key, to help find the note.
+  const showMarks = marks || game.wrong > 0;
 
   return (
     <>
@@ -79,12 +81,12 @@ export function NoteGame({ player, updatePlayer, clef, names, anyOct }) {
           {player.name} · {lvlTxt} · {g.read} notes read
           {g.lvl + 1 < max && <> · <span className="streak">{'★'.repeat(st)}<span className="off">{'★'.repeat(NEED - st)}</span></span></>}
         </p>
-        <Staff items={[item]} clef={clef} width={W} cur={0} names={names} hint={game.wrong >= 2} okCol={game.ok ? '#2fbf71' : null} />
+        <Staff items={[item]} clef={clef} width={W} cur={0} names={names} hint={game.wrong >= 2} okCol={game.ok ? '#2fbf71' : null} marks={showMarks} />
         <p className="rmsg" aria-live="polite">
           {game.ok ? game.praise : game.wrong ? 'Try again – look at the line or space.' : 'Find this note on the piano.'}
         </p>
       </div>
-      <Keyboard ref={kb} lo={lo} hi={hi} showNames={names} scrollTo={60} className="rkb"
+      <Keyboard ref={kb} lo={lo} hi={hi} showNames={names} scrollTo={60} className="rkb" marks={showMarks ? THUMB : null}
         onPress={(m) => { tone(m, 0.4); pressKey(m); }} />
     </>
   );
