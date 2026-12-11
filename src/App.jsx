@@ -11,17 +11,20 @@ import { Library } from './screens/Library.jsx';
 import { Play } from './screens/Play.jsx';
 import { Editor } from './screens/Editor.jsx';
 import { ReadMusic } from './screens/ReadMusic.jsx';
+import { Drums } from './screens/Drums.jsx';
 
 export default function App() {
   const toast = useToast();
   const piano = usePiano();
-  const [view, setView] = useState('lib'); // 'lib' | 'play' | 'edit' | 'read'
+  const [view, setView] = useState('lib'); // 'lib' | 'play' | 'edit' | 'read' | 'drums'
   const [custom, setCustom] = useLocalStorage('lk-songs', [], () => toast('Couldn’t save on this device'));
   const [playing, setPlaying] = useState(null); // { key, title, notes }
   const [editId, setEditId] = useState(null);
   const [scale, setScale] = useState({ type: '5maj', hand: 'R' });
   const [playOpts, setPlayOpts] = useState({ anyOct: true, names: true, snd: true });
   const [read, setRead] = useState({ mode: 'game', clef: 'treble', songId: null, names: true, anyOct: true });
+
+  const [drum, setDrum] = useState({ tab: 'ex', exId: null, hints: true });
 
   const songs = [...BUILTIN, ...custom];
   const go = (v) => { setView(v); window.scrollTo(0, 0); };
@@ -54,13 +57,17 @@ export default function App() {
       <header>
         <h1>Little <span>Keys</span></h1>
         <nav className="tabs" aria-label="Sections">
-          <button type="button" className={view !== 'read' ? 'on' : ''} onClick={() => go('lib')}>🎈 Play</button>
+          <button type="button" className={view !== 'read' && view !== 'drums' ? 'on' : ''} onClick={() => go('lib')}>🎈 Play</button>
           <button type="button" className={view === 'read' ? 'on' : ''} onClick={() => go('read')}>🎼 Read music</button>
+          <button type="button" className={view === 'drums' ? 'on' : ''} onClick={() => go('drums')}>🥁 Drums</button>
         </nav>
         <div className="row">
           <span className="mstat" aria-live="polite">{piano.status}</span>
           <button type="button" className={'midi' + (piano.connected ? ' on' : '')} onClick={piano.connect}>
-            {piano.connected ? '🎹 Piano connected' : '🎹 Connect piano'}
+            {/* Drums connect the same way as the piano (USB MIDI), so only the words change. */}
+            {view === 'drums'
+              ? (piano.connected ? '🥁 Drums connected' : '🥁 Connect drums')
+              : (piano.connected ? '🎹 Piano connected' : '🎹 Connect piano')}
           </button>
         </div>
       </header>
@@ -74,6 +81,7 @@ export default function App() {
         <Editor key={editId || 'new'} song={custom.find((s) => s.id === editId)} onSave={saveSong} onDelete={deleteSong} onBack={() => go('lib')} />
       )}
       {view === 'read' && <ReadMusic songs={songs} read={read} setRead={setRead} />}
+      {view === 'drums' && <Drums drum={drum} setDrum={setDrum} />}
     </>
   );
 }

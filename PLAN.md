@@ -9,6 +9,7 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 - Auto right-hand fingering (five-finger positions), finger numbers shown on bubbles and target key.
 - Scales: 5-finger major/minor, major, natural & harmonic minor, all 12 keys, right or left hand, 1 octave up and down, standard fingerings.
 - **Read music** tab (`src/screens/ReadMusic.jsx`): songs drawn on a treble, bass or grand staff from the same song data (rests come from the gaps in note start times `t`), note names under notes (switchable), a note-reading game that adds notes level by level, three players with separate game levels and best stars per song (localStorage `lk-players`).
+- **Drums** tab (`src/screens/Drums.jsx`, `src/music/drums.js`, `src/components/DrumStaff.jsx`): e-drum kit (Lekato, USB) connects through the same USB-MIDI code as the piano. Pads map by General MIDI notes; "Set up pads" lets the user remap a pad (saved in `lk-drum-map`). Exercises (rudiments + independence) on a drum staff with R/L sticking, wait-for-the-right-drum mode, stars per player (`drums` field in `lk-players`). Players shared with Read music (`usePlayers`).
 - Node project (Vite) + Capacitor Android wrapper; GitHub Actions builds a debug APK and attaches it to the `latest` release.
 
 ## Decisions
@@ -30,4 +31,5 @@ A simple Simply-Piano-style app for a child learning piano. A digital piano conn
 2. If WebView MIDI fails on Fire: native MIDI plugin.
 3. Falling-notes play-along with tap-to-record rhythm.
 4. Read music: bar lines and time signature once the song format has them; eighth notes.
-5. Later: MIDI file import, progress per song, left-hand / both-hands songs.
+5. Drums: metronome/tempo mode in its own area; more rudiments and grooves; test with the Lekato kit on the phone.
+6. Later: MIDI file import, progress per song, left-hand / both-hands songs.
