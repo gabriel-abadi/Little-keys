@@ -43,6 +43,7 @@ h2{margin:0 0 12px;font-size:24px;line-height:1.1;font-weight:600}
 .bl small{font-size:.5em;margin-top:3px;background:#fff3;border-radius:8px;padding:1px 6px}
 .fg{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:30px;height:30px;border-radius:50%;background:#fff;color:#2a1d3d;display:grid;place-items:center;font-size:18px;font-weight:600;box-shadow:0 1px 3px #0005}
 .w .fg{top:auto;bottom:40px}
+.lm{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);font-style:normal;font-size:20px;line-height:1;pointer-events:none}
 .fhint{color:var(--soft);font-size:15px;margin:0 0 8px}
 .kbwrap{overflow-x:auto;padding-bottom:6px}
 .kb{position:relative;display:flex;height:min(42vh,260px);min-height:170px;user-select:none;touch-action:manipulation}

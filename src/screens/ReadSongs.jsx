@@ -5,13 +5,13 @@ import { ding, tone } from '../piano/sound.js';
 import { pressKey, useNoteInput } from '../piano/keys.js';
 import { useDemo } from '../hooks/useTimers.js';
 import { useWidth } from '../hooks/useWidth.js';
-import { Keyboard } from '../components/Keyboard.jsx';
+import { Keyboard, THUMB } from '../components/Keyboard.jsx';
 import { Done } from '../components/Done.jsx';
 import { CW, Staff, restChunks } from '../components/Staff.jsx';
 
 const onPress = (m) => { tone(m, 0.4); pressKey(m); };
 
-export function SongList({ songs, player, names, onOpen }) {
+export function SongList({ songs, player, names, marks, onOpen }) {
   return (
     <>
       <p className="hint">Pick a song to read from the staff. The coloured note is the one to play.</p>
@@ -26,7 +26,7 @@ export function SongList({ songs, player, names, onOpen }) {
           );
         })}
       </div>
-      <Keyboard lo={48} hi={84} scrollTo={60} className="rkb" showNames={names} onPress={onPress} />
+      <Keyboard lo={48} hi={84} scrollTo={60} className="rkb" showNames={names} marks={marks ? THUMB : null} onPress={onPress} />
     </>
   );
 }
@@ -57,12 +57,13 @@ function packLines(items, W) {
   return res;
 }
 
-export function SongReader({ song, player, clef, names, anyOct, onBack, onBest }) {
+export function SongReader({ song, player, clef, names, anyOct, marks, onBack, onBest }) {
   // useMemo: only re-read the song text when the song changes, not on every key press.
   const notes = useMemo(() => parse(song.notes).notes, [song.notes]);
   const items = useMemo(() => songItems(notes), [notes]);
   const [pos, setPos] = useState(0);
   const [miss, setMiss] = useState(0);
+  const [missAt, setMissAt] = useState(-1); // note where the last wrong key was pressed
   const [hl, setHl] = useState(null); // note being played by "Listen"
   const live = useRef({ pos: 0, miss: 0 }); // up-to-date even when two keys arrive at once (see Play.jsx)
   const kb = useRef(null);
@@ -83,10 +84,12 @@ export function SongReader({ song, player, clef, names, anyOct, onBack, onBest }
     if (s.pos >= notes.length || demo.playing) return;
     const want = notes[s.pos].midi;
     if (matches(m, want, anyOct)) { kb.current.flash(m, 'hitok'); setPos(++s.pos); }
-    else { setMiss(++s.miss); kb.current.flash(m, 'hitbad'); }
+    else { setMiss(++s.miss); setMissAt(s.pos); kb.current.flash(m, 'hitbad'); }
   });
 
   const at = hl != null ? hl : pos;
+  // Landmarks: always when ticked, otherwise while stuck on a note after a wrong key.
+  const showMarks = marks || (missAt === pos && hl == null);
   const W = Math.max(250, Math.round((width || 340) / 1.25));
   const lines = packLines(items, W);
   const curLine = Math.max(0, lines.findIndex((ln) => ln.some((it) => it.i === at)));
@@ -98,7 +101,7 @@ export function SongReader({ song, player, clef, names, anyOct, onBack, onBest }
     if (el && pos > 0 && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [curLine]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reset = () => { live.current = { pos: 0, miss: 0 }; setPos(0); setMiss(0); };
+  const reset = () => { live.current = { pos: 0, miss: 0 }; setPos(0); setMiss(0); setMissAt(-1); };
   const again = () => { demo.stop(); setHl(null); reset(); };
   const listen = () => {
     if (demo.playing) { demo.stop(); setHl(null); return; }
@@ -126,11 +129,11 @@ export function SongReader({ song, player, clef, names, anyOct, onBack, onBest }
             detail={`${player.name} · ${notes.length} notes · ${miss} oops`} onAgain={again} onMore={onBack} />
         ) : lines.map((ln, k) => (
           <div key={k} className={'ln' + (k === curLine ? ' cur' : '')} ref={(el) => (lineEls.current[k] = el)}>
-            <Staff items={ln} clef={clef} width={W} cur={at} names={names} />
+            <Staff items={ln} clef={clef} width={W} cur={at} names={names} marks={showMarks} />
           </div>
         ))}
       </div>
-      <Keyboard ref={kb} lo={lo} hi={hi} scrollTo={60} className="rkb" showNames={names} onPress={onPress} />
+      <Keyboard ref={kb} lo={lo} hi={hi} scrollTo={60} className="rkb" showNames={names} marks={showMarks ? THUMB : null} onPress={onPress} />
     </>
   );
 }

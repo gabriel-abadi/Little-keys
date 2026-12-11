@@ -10,7 +10,7 @@ export function ReadMusic({ songs, read, setRead }) {
   const { cur, player, updatePlayer } = pl;
   const set = (k) => (v) => setRead({ ...read, [k]: v });
   const song = read.mode === 'song' && read.songId ? songs.find((s) => s.id === read.songId) : null;
-  const common = { player, clef: read.clef, names: read.names, anyOct: read.anyOct };
+  const common = { player, clef: read.clef, names: read.names, anyOct: read.anyOct, marks: read.marks };
 
   return (
     <section className="band read">
@@ -25,12 +25,13 @@ export function ReadMusic({ songs, read, setRead }) {
         <SongReader key={song.id + read.clef + cur} {...common} song={song} onBack={() => set('songId')(null)}
           onBest={(stars) => updatePlayer((p) => ({ ...p, songs: { ...p.songs, [song.id]: stars } }))} />
       ) : (
-        <SongList songs={songs} player={player} names={read.names} onOpen={set('songId')} />
+        <SongList songs={songs} player={player} names={read.names} marks={read.marks} onOpen={set('songId')} />
       )}
 
       <div className="opts">
         <label><input type="checkbox" checked={read.names} onChange={(e) => set('names')(e.target.checked)} /> Show note names</label>
         <label><input type="checkbox" checked={read.anyOct} onChange={(e) => set('anyOct')(e.target.checked)} /> Any octave counts</label>
+        <label><input type="checkbox" checked={read.marks} onChange={(e) => set('marks')(e.target.checked)} /> Show landmarks (C = thumb)</label>
       </div>
     </section>
   );

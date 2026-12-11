@@ -1,11 +1,15 @@
 // The on-screen piano, used by both tabs.
 // Props: lo/hi (lowest and highest key), target ({midi, color, finger} to glow),
-// showNames, onPress(midi), scrollTo (key to centre when it first appears).
+// showNames, onPress(midi), scrollTo (key to centre when it first appears),
+// marks ({midi: text} small badges on keys, e.g. a thumb on middle C).
 // The parent can make a key blink green/red with ref.current.flash(midi, 'hitok' | 'hitbad').
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { NAMES, isBlack } from '../music/notes.js';
 
-export function Keyboard({ lo, hi, target, showNames = true, onPress, scrollTo, className = '', ref }) {
+// Badge for middle C: the thumb sits there, right thumb for treble, left thumb for bass.
+export const THUMB = { 60: '👍' };
+
+export function Keyboard({ lo, hi, target, showNames = true, onPress, scrollTo, marks, className = '', ref }) {
   const [flashes, setFlashes] = useState({});
   const timers = useRef({});
   const wrap = useRef(null);
@@ -47,6 +51,7 @@ export function Keyboard({ lo, hi, target, showNames = true, onPress, scrollTo, 
       <div key={m} className={cls} style={style} ref={(el) => (keyEls.current[m] = el)}
         onPointerDown={(e) => { e.preventDefault(); onPress(m); }}>
         {!black && <span style={{ visibility: showNames ? 'visible' : 'hidden' }}>{NAMES[m % 12] + (m === 60 ? '•' : '')}</span>}
+        {marks && marks[m] ? <i className="lm">{marks[m]}</i> : null}
         {on && target.finger ? <b className="fg">{target.finger}</b> : null}
       </div>,
     );

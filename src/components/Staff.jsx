@@ -42,12 +42,36 @@ function Rest({ v, x, st }) {
   return <path d={`M${x - 3} ${m - 15} l6 7 l-5 6 l6 7 q-8 -4 -4 7`} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />;
 }
 
+// Landmark notes: middle C (under the thumb of either hand), G on the treble's 2nd line,
+// and F on the bass's 4th line. Each is drawn as a faint coloured line with a small letter by the clef.
+const MID_C = 28, TREBLE_G = 32, BASS_F = 24; // wi of C4, G4, F3
+export const SHOW_BASS_F = true;
+
+function Landmarks({ st, width }) {
+  const line = st.c === 'treble' ? TREBLE_G : SHOW_BASS_F ? BASS_F : null;
+  const cy = yOf(st, MID_C);
+  return (
+    <g className="lmark">
+      {line != null && (
+        <>
+          <line x1={CW - 4} x2={width} y1={yOf(st, line)} y2={yOf(st, line)} stroke={COL[line === TREBLE_G ? 'G' : 'F']} strokeWidth="3.5" opacity=".35" />
+          <text x={CW - 6} y={yOf(st, line) + 4} textAnchor="end" fontSize="11" fontWeight="700" fill={COL[line === TREBLE_G ? 'G' : 'F']}>{line === TREBLE_G ? 'G' : 'F'}</text>
+        </>
+      )}
+      {/* Middle C: a short ledger line just after the clef, with a small "C" next to it. */}
+      <line x1={CW - 30} x2={CW - 14} y1={cy} y2={cy} stroke={COL.C} strokeWidth="2.5" opacity=".6" />
+      <text x={CW - 12} y={cy + 4} fontSize="11" fontWeight="700" fill={COL.C}>C</text>
+    </g>
+  );
+}
+
 /**
  * One line of music.
  * items: [{n, i, x, w, sti?} | {rest, x, w}], cur: index of the note to play now.
- * names: show note names, hint: show the name of the current note, okCol: colour the current note.
+ * names: show note names, hint: show the name of the current note, okCol: colour the current note,
+ * marks: show the landmark notes (see Landmarks).
  */
-export function Staff({ items, clef, width, cur, names, hint, okCol }) {
+export function Staff({ items, clef, width, cur, names, hint, okCol, marks }) {
   const g = geo(clef);
   return (
     <svg viewBox={`0 0 ${width} ${g.H}`} className="staff" role="img" aria-label="Music staff">
@@ -59,6 +83,7 @@ export function Staff({ items, clef, width, cur, names, hint, okCol }) {
       })}
       {g.st.map((st) => (
         <g key={st.c}>
+          {marks && <Landmarks st={st} width={width} />}
           {[0, 1, 2, 3, 4].map((k) => <line key={k} x1="0" x2={width} y1={st.T + k * S} y2={st.T + k * S} className="sl" />)}
           {st.c === 'treble'
             ? <text className="clef" x="3" y={yOf(st, st.bot + 2)} fontSize="40" fill="currentColor">𝄞</text>
